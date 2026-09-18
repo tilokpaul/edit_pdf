@@ -1,0 +1,548 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PDF Editor</title>
+<style>
+  :root{
+    --bg:#f4f5f7; --panel:#fff; --ink:#15181d; --muted:#6b7280; --line:#e3e6ea;
+    --accent:#2563eb; --accent-ink:#fff; --danger:#b42318; --ok:#067647; --warn:#946200;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);
+    font:15px/1.5 system-ui,"Segoe UI",Roboto,"Noto Sans Bengali",sans-serif}
+  .bn{font-size:.85em;color:var(--muted)}
+  header{display:flex;align-items:center;gap:16px;padding:10px 20px;
+    background:var(--panel);border-bottom:1px solid var(--line)}
+  header b{font-size:16px}
+  header nav{margin-left:auto;display:flex;gap:6px}
+  button{font:inherit;border:1px solid var(--line);background:var(--panel);color:var(--ink);
+    border-radius:8px;padding:7px 12px;cursor:pointer}
+  button:hover:not(:disabled){border-color:#c7ccd3}
+  button:disabled{opacity:.45;cursor:not-allowed}
+  button.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-ink);
+    width:100%;padding:11px;font-weight:600}
+  button.link{border:0;background:0;color:var(--muted);padding:4px;font-size:13px;
+    text-decoration:underline;text-underline-offset:2px}
+  button.link:hover{color:var(--danger)}
+  main{padding:20px;max-width:1280px;margin:0 auto}
+  .step{color:var(--muted);font-size:13px;margin:0 0 10px}
+
+  #drop{background:var(--panel);border:2px dashed #c7ccd3;border-radius:14px;
+    padding:64px 24px;text-align:center;cursor:pointer}
+  #drop.over{border-color:var(--accent);background:#eff4ff}
+  #drop h2{margin:0 0 6px}
+  #drop p{margin:4px 0;color:var(--muted)}
+
+  .panes{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:20px;align-items:start}
+  @media (max-width:900px){.panes{grid-template-columns:1fr}}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:14px}
+  .bar{display:flex;align-items:center;gap:8px;padding:10px 14px;border-bottom:1px solid var(--line)}
+  .bar .sp{margin-left:auto;color:var(--muted);font-size:13px}
+  #pages{max-height:78vh;overflow:auto;padding:14px;display:grid;gap:14px;justify-items:center}
+  #pages canvas{box-shadow:0 1px 4px rgba(0,0,0,.18);max-width:100%;height:auto;display:block}
+
+  /* Shows which values on the page this panel can actually change. */
+  .pagewrap{position:relative;line-height:0;max-width:100%}
+  .mark{position:absolute;border:1.5px solid #f0b429;background:rgba(240,180,41,.13);
+    border-radius:3px;pointer-events:none;transition:background .15s,border-color .15s,box-shadow .15s}
+  .mark.on{border-color:var(--accent);background:rgba(37,99,235,.14);
+    box-shadow:0 0 0 3px rgba(37,99,235,.16)}
+
+  .panel{padding:16px}
+  .panel h2{margin:0 0 2px;font-size:15px}
+  .panel .hint{color:var(--muted);font-size:13px;margin:0 0 16px}
+  .field{margin-bottom:14px}
+  .field label{display:block;font-size:13px;font-weight:600;margin-bottom:4px}
+  .field input{width:100%;padding:9px 10px;border:1px solid var(--line);border-radius:8px;
+    font:inherit;background:#fff}
+  .field input:focus{outline:0;border-color:var(--accent);box-shadow:0 0 0 3px rgba(37,99,235,.15)}
+  /* :user-invalid, not :invalid - nothing goes red while the value is still
+     half-typed, and an empty box stays valid because blank means "keep it". */
+  .field input:user-invalid{border-color:var(--danger);box-shadow:0 0 0 3px rgba(180,35,24,.13)}
+  .field input:disabled{background:#f6f7f9}
+  #f-email{text-transform:uppercase}
+  .note{display:block;margin-top:5px;color:var(--muted);font-size:12px}
+  .note.ok::before{content:"\2713 ";color:var(--ok);font-weight:700}
+  .note.ok{color:var(--ok)}
+  .note.warn::before{content:"\26A0 "}
+  .note.warn{color:var(--warn)}
+  .note.gone{color:var(--danger)}
+  .actions{display:grid;gap:8px;margin-top:16px}
+  .actions button{padding:11px;font-weight:600}
+  .legal{color:var(--muted);font-size:12px;margin:14px 0 4px;padding-top:12px;
+    border-top:1px solid var(--line)}
+
+  #toasts{position:fixed;right:16px;bottom:16px;display:grid;gap:8px;z-index:9}
+  .toast{background:#15181d;color:#fff;padding:10px 14px;border-radius:10px;max-width:340px;font-size:14px}
+  .toast.err{background:var(--danger)}
+  .toast.ok{background:var(--ok)}
+  [hidden]{display:none !important}
+</style>
+</head>
+<body>
+
+<header>
+  <b>PDF Editor</b>
+  <nav>
+    <button id="nav-home">Home</button>
+  </nav>
+</header>
+
+<main>
+  <section id="step-upload">
+    <p class="step">Step 1 &middot; Upload</p>
+    <div id="drop" tabindex="0" role="button" aria-label="Upload a PDF file">
+      <h2>Drop your PDF here, or click to browse</h2>
+      <p>PDF only, up to 25 MB.</p>
+      <p class="bn">&#2438;&#2474;&#2472;&#2494;&#2480; &#2468;&#2469;&#2509;&#2479; &#2488;&#2497;&#2480;&#2453;&#2509;&#2487;&#2495;&#2468; &mdash; &#2453;&#2495;&#2459;&#2497;&#2439; &#2488;&#2494;&#2480;&#2509;&#2477;&#2494;&#2480;&#2503; &#2474;&#2494;&#2464;&#2494;&#2472;&#2507; &#2489;&#2527; &#2472;&#2494;&#2404;</p>
+      <p><strong>Your data stays in this browser. Nothing is sent to a server.</strong></p>
+    </div>
+    <input id="file" type="file" accept="application/pdf,.pdf" hidden>
+  </section>
+
+  <section id="step-edit" hidden>
+    <p class="step">Step 2 &middot; Preview &amp; edit &mdash; <span id="filename"></span></p>
+    <div class="panes">
+
+      <div class="card">
+        <div class="bar">
+          <button id="zoom-out" aria-label="Zoom out">&minus;</button>
+          <span id="zoom-level" aria-live="polite">120%</span>
+          <button id="zoom-in" aria-label="Zoom in">+</button>
+          <span class="sp" id="pagecount"></span>
+        </div>
+        <div id="pages"></div>
+      </div>
+
+      <div class="card panel">
+        <h2>What to change <span class="bn">&#2474;&#2509;&#2480;&#2507;&#2475;&#2494;&#2439;&#2482; &#2468;&#2469;&#2509;&#2479;</span></h2>
+        <p class="hint">Highlighted on the page. Leave a box empty to keep what the form says.</p>
+        <form id="fields" autocomplete="off"></form>
+        <div class="actions">
+          <button id="update" class="primary">Update preview</button>
+          <button id="save" disabled>Download edited PDF</button>
+        </div>
+        <p class="legal" id="legal">
+          Press Update preview to write your values into the PDF&#8217;s own text layer.
+          The new text becomes real, selectable text and the old value is removed.
+          When a form&#8217;s fonts make that impossible the old value is covered
+          instead &mdash; the field above will say which happened.
+        </p>
+      </div>
+
+    </div>
+  </section>
+</main>
+
+<div id="toasts" aria-live="polite"></div>
+
+<script src="https://cdn.jsdelivr.net/npm/pdf-lib@1.17.1/dist/pdf-lib.min.js"></script>
+<script type="module">
+import * as pdfjs from 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/4.0.379/pdf.min.mjs';
+import { EDITABLE, detectFields, coverBox, fitFontSize, drawWidth, clean, swapInStream } from './fields.js';
+
+pdfjs.GlobalWorkerOptions.workerSrc =
+  'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/4.0.379/pdf.worker.min.mjs';
+
+// Nothing survives a reload, so there is no store to read back - the inputs are
+// the only state. This clears anything an older build of the app left behind.
+try { localStorage.removeItem('pdfstudio.profile.fields'); } catch { /* private mode */ }
+
+const MAX_BYTES = 25 * 1024 * 1024;
+const $ = (id) => document.getElementById(id);
+
+let sourceBytes = null; // untouched original, the only thing we ever edit from
+let detected = {};      // { key: {value, anchor} }
+let viewDoc = null;     // pdf.js doc for what is currently on screen
+let outBytes = null;    // the exact bytes on screen == the bytes Download writes
+let zoom = 1.2;
+
+/* ---------- chrome ---------- */
+
+function toast(msg, kind = '') {
+  const el = Object.assign(document.createElement('div'), { className: 'toast ' + kind, textContent: msg });
+  $('toasts').append(el);
+  setTimeout(() => el.remove(), 5000);
+}
+
+// Helvetica is WinAnsi-only, so a Bengali (or any non-Latin-1) value cannot be
+// drawn by the fallback path - and an in-place swap could not encode it either.
+const unsupported = (s) => /[^\x00-\xFF]/.test(s);
+
+/* ---------- upload ---------- */
+
+$('drop').onclick = () => $('file').click();
+$('drop').onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); $('file').click(); } };
+$('file').onchange = (e) => { if (e.target.files[0]) load(e.target.files[0]); };
+
+for (const ev of ['dragenter', 'dragover']) {
+  $('drop').addEventListener(ev, (e) => { e.preventDefault(); $('drop').classList.add('over'); });
+}
+for (const ev of ['dragleave', 'drop']) {
+  $('drop').addEventListener(ev, (e) => { e.preventDefault(); $('drop').classList.remove('over'); });
+}
+$('drop').addEventListener('drop', (e) => { if (e.dataTransfer.files[0]) load(e.dataTransfer.files[0]); });
+
+$('nav-home').onclick = () => reset();
+
+async function load(file) {
+  if (file.type !== 'application/pdf' && !/\.pdf$/i.test(file.name)) { toast('That is not a PDF file.', 'err'); return; }
+  if (file.size > MAX_BYTES) { toast('That PDF is larger than 25 MB.', 'err'); return; }
+
+  $('drop').querySelector('h2').textContent = 'Reading ' + file.name + '…';
+  try {
+    const buf = await file.arrayBuffer();
+    sourceBytes = new Uint8Array(buf);
+    const probe = await pdfjs.getDocument({ data: sourceBytes.slice() }).promise;
+    detected = detectFields(await collectRuns(probe));
+    probe.destroy();
+  } catch (err) {
+    console.error(err);
+    reset();
+    toast('Could not read that PDF — it may be corrupt or password-protected.', 'err');
+    return;
+  }
+
+  $('filename').textContent = file.name;
+  $('step-upload').hidden = true;
+  $('step-edit').hidden = false;
+  buildPanel();
+  await refresh();
+
+  const found = EDITABLE.filter((f) => detected[f.key]).length;
+  toast(found ? 'Found ' + found + ' of ' + EDITABLE.length + ' editable fields.'
+              : 'Neither contact number nor email was found in this PDF.', found ? 'ok' : '');
+}
+
+function reset() {
+  viewDoc?.destroy();
+  sourceBytes = null; detected = {}; viewDoc = null; outBytes = null;
+  $('pages').textContent = '';
+  $('file').value = '';
+  $('save').disabled = true;
+  $('drop').querySelector('h2').textContent = 'Drop your PDF here, or click to browse';
+  $('step-edit').hidden = true;
+  $('step-upload').hidden = false;
+}
+
+/* ---------- extract ---------- */
+
+async function collectRuns(doc) {
+  const runs = [];
+  for (let p = 1; p <= doc.numPages; p++) {
+    const page = await doc.getPage(p);
+    for (const it of (await page.getTextContent()).items) {
+      if (!it.str || !it.str.trim()) continue;
+      const t = it.transform; // [a,b,c,d,e,f] - e,f is the baseline origin in user space
+      runs.push({
+        str: it.str, x: t[4], y: t[5], w: it.width,
+        h: it.height || Math.hypot(t[1], t[3]) || 10,
+        page: p - 1,
+      });
+    }
+  }
+  return runs;
+}
+
+/* ---------- edit panel ---------- */
+
+function buildPanel() {
+  $('fields').replaceChildren(...EDITABLE.map((f) => {
+    const found = detected[f.key];
+    const wrap = document.createElement('div');
+    wrap.className = 'field';
+    const input = Object.assign(document.createElement('input'), {
+      id: 'f-' + f.key, type: 'text', name: f.key,
+      placeholder: found ? found.value : 'not found in this PDF',
+      disabled: !found,
+      // An HTML pattern is implicitly anchored, so the regex's own anchors go.
+      pattern: f.valid.source.replace(/^\^|\$$/g, ''),
+      inputMode: f.mode,
+      title: 'Enter ' + f.hint + ', or leave blank to keep the current value.',
+    });
+    // Enter is the same as pressing Update preview.
+    input.onkeydown = (ev) => { if (ev.key === 'Enter') { ev.preventDefault(); refresh(); } };
+    // Focusing an input points at the value it will change, so there is never a
+    // guess about which part of the page this box controls.
+    input.onfocus = () => highlight(f.key);
+    input.onblur = () => highlight(null);
+    const label = Object.assign(document.createElement('label'), { htmlFor: input.id, textContent: f.label });
+    const note = Object.assign(document.createElement('small'), { id: 's-' + f.key, className: 'note' });
+    note.textContent = found ? 'Currently ' + found.value : 'Not found in this PDF — nothing to replace.';
+    if (!found) note.classList.add('gone');
+    wrap.append(label, input, note);
+    return wrap;
+  }));
+}
+
+function highlight(key) {
+  for (const m of document.querySelectorAll('.mark')) m.classList.toggle('on', m.dataset.key === key);
+  if (key) $('m-' + key)?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+}
+
+// Only non-empty, drawable edits. Returns null and complains if a value cannot be used.
+function edits() {
+  const out = {};
+  for (const f of EDITABLE) {
+    const el = $('f-' + f.key);
+    let v = el && !el.disabled ? el.value.trim() : '';
+    if (!v) continue;
+    // The real gate. The pattern attribute above is only live feedback; a value
+    // that reaches the PDF has to be checked here, where it cannot be bypassed.
+    if (!f.valid.test(v)) {
+      toast(f.label + ' must be ' + f.hint + '.', 'err');
+      return null;
+    }
+    if (f.key === 'email') v = v.toUpperCase(); // these forms are printed in caps
+    if (unsupported(v)) {
+      toast('"' + f.label + '" uses characters the PDF font cannot draw. Use Latin letters and digits.', 'err');
+      return null;
+    }
+    out[f.key] = v;
+  }
+  return out;
+}
+
+/* ---------- writing the edited PDF ---------- */
+
+const decodeLatin1 = (u8) => new TextDecoder('latin1').decode(u8);
+const encodeLatin1 = (s) => {
+  const u8 = new Uint8Array(s.length);
+  for (let i = 0; i < s.length; i++) u8[i] = s.charCodeAt(i) & 0xff;
+  return u8;
+};
+
+// Every content stream of one page, as refs we can reassign in place.
+function contentRefs(pdf, pageIndex) {
+  const { PDFName, PDFArray, PDFRef } = PDFLib;
+  const entry = pdf.getPage(pageIndex).node.get(PDFName.of('Contents'));
+  if (!entry) return [];
+  const resolved = pdf.context.lookup(entry);
+  const list = resolved instanceof PDFArray ? resolved.asArray() : [entry];
+  return list.filter((r) => r instanceof PDFRef);
+}
+
+// A form commonly prints a number twice, once with the country code in front.
+// swapInStream will not touch a value glued to more digits - it cannot tell a
+// country code from a longer reference number - so name the prefixes here, the
+// same ones the phone pattern in fields.js already accepts. Longest first, so
+// `0088...` is never left half-rewritten.
+const PHONE_PREFIXES = ['0088', '+88', '88', ''];
+const variants = (key, oldValue, newValue) =>
+  (key === 'phoneNumber' ? PHONE_PREFIXES : ['']).map((p) => [p + oldValue, p + newValue]);
+
+// Rewrite the value everywhere it lives, across every page - a copy left on
+// another page would keep the old value in the file. Returns true when at least
+// one content stream was actually rewritten.
+function swapValue(pdf, key, oldValue, newValue) {
+  const { PDFRawStream, decodePDFRawStream } = PDFLib;
+  let done = false;
+  for (let p = 0; p < pdf.getPageCount(); p++) {
+    for (const ref of contentRefs(pdf, p)) {
+      const stream = pdf.context.lookup(ref);
+      if (!(stream instanceof PDFRawStream)) continue;
+      let text;
+      try { text = decodeLatin1(decodePDFRawStream(stream).decode()); } catch { continue; }
+      let changed = false;
+      for (const [from, to] of variants(key, oldValue, newValue)) {
+        const next = swapInStream(text, from, to);
+        if (next) { text = next; changed = true; }
+      }
+      if (!changed) continue;
+      // Written back uncompressed: dropping Filter is what keeps Length honest.
+      const bytes = encodeLatin1(text);
+      pdf.context.assign(ref, PDFRawStream.of(pdf.context.obj({ Length: bytes.length }), bytes));
+      done = true;
+    }
+  }
+  return done;
+}
+
+async function buildEdited(e) {
+  const keys = Object.keys(e);
+  if (!keys.length) return sourceBytes;
+
+  const { PDFDocument, StandardFonts, rgb } = PDFLib;
+  const pdf = await PDFDocument.load(sourceBytes);
+
+  // Swaps first: anything drawn below appends a content stream of pdf-lib's own,
+  // and that stream must not exist yet while we are reassigning the page's.
+  const covered = keys.filter((k) => !swapValue(pdf, k, detected[k].value, e[k]));
+
+  if (covered.length) {
+    const font = await pdf.embedFont(StandardFonts.Helvetica);
+    for (const k of covered) {
+      const a = detected[k].anchor, value = e[k];
+      const page = pdf.getPage(a.page);
+      const b = coverBox(a);
+      page.drawRectangle({ x: b.x, y: b.y, width: b.w, height: b.h, color: rgb(1, 1, 1) });
+      const size = fitFontSize(value, drawWidth(a, page.getWidth()), a.h,
+                               (t, s) => font.widthOfTextAtSize(t, s));
+      page.drawText(value, { x: a.x, y: a.y, size: size, font: font, color: rgb(0, 0, 0) });
+    }
+  }
+  return pdf.save();
+}
+
+/* ---------- preview ---------- */
+
+// The preview renders the real output bytes, so it cannot drift from what the
+// Download button writes, and the check below is a check of the actual file.
+// ponytail: rebuilds and re-renders every page per update. Fine for form-sized
+// PDFs; render only visible pages if someone opens a 200-page file.
+let seq = 0;
+
+async function refresh() {
+  if (!sourceBytes) return;
+  const n = ++seq;                 // a slow rebuild must never overwrite a newer one
+  const e = edits();
+  if (!e) return;
+
+  let bytes, doc;
+  try {
+    bytes = await buildEdited(e);
+    doc = await pdfjs.getDocument({ data: bytes.slice() }).promise;
+  } catch (err) {
+    console.error(err);
+    toast('Could not apply those edits to this PDF.', 'err');
+    return;
+  }
+  if (n !== seq) { doc.destroy(); return; }
+
+  viewDoc?.destroy();
+  viewDoc = doc;
+  outBytes = bytes;
+
+  // A failure past this point must not escape into an unhandled rejection: that
+  // leaves an empty preview and a status line still describing the old file,
+  // which is the one thing worse than showing nothing.
+  try {
+    await paint(doc, n);
+    if (n !== seq) return;
+    $('save').disabled = false;
+    await report(doc, e, n);
+  } catch (err) {
+    console.error(err);
+    toast('Could not draw the updated preview.', 'err');
+  }
+}
+
+async function paint(doc, n) {
+  const frag = document.createDocumentFragment();
+  for (let p = 1; p <= doc.numPages; p++) {
+    const page = await doc.getPage(p);
+    if (n !== seq) return;
+    const vp = page.getViewport({ scale: zoom });
+    const canvas = Object.assign(document.createElement('canvas'), {
+      width: Math.ceil(vp.width), height: Math.ceil(vp.height),
+    });
+    canvas.setAttribute('aria-label', 'Page ' + p + ' of ' + doc.numPages);
+    try {
+      await page.render({ canvasContext: canvas.getContext('2d'), viewport: vp }).promise;
+    } catch (err) {
+      // pdf.js cancels a render when a newer one supersedes it - not a failure.
+      if (err?.name === 'RenderingCancelledException' || n !== seq) return;
+      throw err;
+    }
+    const wrap = document.createElement('div');
+    wrap.className = 'pagewrap';
+    wrap.append(canvas, ...marks(vp, p - 1));
+    frag.append(wrap);
+  }
+  if (n !== seq) return;
+  $('pagecount').textContent = doc.numPages + (doc.numPages === 1 ? ' page' : ' pages');
+  $('pages').replaceChildren(frag); // swap in one go so the preview never flashes empty
+}
+
+// Boxes over the values this panel can change, in canvas coordinates.
+function marks(vp, pageIdx) {
+  return EDITABLE.flatMap((f) => {
+    const found = detected[f.key];
+    if (!found || found.anchor.page !== pageIdx) return [];
+    const b = coverBox(found.anchor);
+    const [x0, y0] = vp.convertToViewportPoint(b.x, b.y + b.h); // top-left in canvas space
+    const [x1, y1] = vp.convertToViewportPoint(b.x + b.w, b.y);
+    const el = document.createElement('div');
+    el.className = 'mark';
+    el.id = 'm-' + f.key;
+    el.dataset.key = f.key;
+    el.title = f.label;
+    Object.assign(el.style, {
+      left: x0 + 'px', top: y0 + 'px', width: (x1 - x0) + 'px', height: (y1 - y0) + 'px',
+    });
+    return [el];
+  });
+}
+
+// Read the text layer back out of the file we just produced and say, per field,
+// whether the original is actually gone. Claiming removal without looking is
+// the one thing this tool must never do.
+async function report(doc, e, n) {
+  const text = (await collectRuns(doc)).map((r) => clean(r.str)).join(' ');
+  if (n !== seq) return;
+  let hidden = 0;
+  for (const f of EDITABLE) {
+    const note = $('s-' + f.key), found = detected[f.key];
+    if (!note || !found) continue;
+    if (!e[f.key]) {
+      note.textContent = 'Currently ' + found.value;
+      note.className = 'note';
+      continue;
+    }
+    const gone = !text.includes(found.value);
+    if (!gone) hidden++;
+    note.textContent = gone
+      ? found.value + ' → ' + e[f.key] + ' · original removed'
+      : found.value + ' → ' + e[f.key] + ' · original covered, still in the text layer';
+    note.className = 'note ' + (gone ? 'ok' : 'warn');
+  }
+  $('legal').textContent = hidden
+    ? 'This form’s fonts stopped ' + (hidden === 1 ? 'a value' : 'some values') +
+      ' from being rewritten in place, so the original is covered rather than removed. It can still be copied out of the file.'
+    : 'Values are rewritten inside the PDF’s own text layer: the new text is real, selectable text and the old value is gone from the file.';
+}
+
+async function setZoom(z) {
+  zoom = Math.min(3, Math.max(0.5, Number(z.toFixed(2))));
+  $('zoom-level').textContent = Math.round(zoom * 100) + '%';
+  if (viewDoc) await paint(viewDoc, seq);
+}
+$('zoom-in').onclick = () => setZoom(zoom + 0.2);
+$('zoom-out').onclick = () => setZoom(zoom - 0.2);
+
+$('update').onclick = async () => {
+  const btn = $('update');
+  btn.disabled = true;
+  try { await refresh(); } finally { btn.disabled = false; }
+};
+
+/* ---------- export ---------- */
+
+$('save').onclick = async () => {
+  const btn = $('save');
+  if (!edits()) return;         // unusable value: refresh would bail and leave stale bytes
+  btn.disabled = true;
+  try {
+    await refresh();            // never hand over bytes older than the boxes
+    if (!outBytes) return;
+    const url = URL.createObjectURL(new Blob([outBytes], { type: 'application/pdf' }));
+    const a = Object.assign(document.createElement('a'), {
+      href: url,
+      download: ($('filename').textContent || 'form.pdf').replace(/\.pdf$/i, '') + '-updated.pdf',
+    });
+    a.click();
+    URL.revokeObjectURL(url);
+    toast('Saved. Check your downloads.', 'ok');
+  } catch (err) {
+    console.error(err);
+    toast('Could not write the edited PDF.', 'err');
+  } finally {
+    btn.disabled = false;
+  }
+};
+
+</script>
+</body>
+</html>
