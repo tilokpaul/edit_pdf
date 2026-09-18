@@ -85,18 +85,20 @@
 
 <header>
   <b>PDF Editor</b>
-  <nav>
-    <button id="nav-home">Home</button>
-  </nav>
 </header>
 
 <main>
   <section id="step-upload">
-    <p class="step">Step 1 &middot; Upload</p>
+    <p class="step">Step 1&middot; Upload</p>
     <div id="drop" tabindex="0" role="button" aria-label="Upload a PDF file">
       <h2>Drop your PDF here, or click to browse</h2>
-      <p>PDF only, up to 25 MB.</p>
-      <p class="bn">&#2438;&#2474;&#2472;&#2494;&#2480; &#2468;&#2469;&#2509;&#2479; &#2488;&#2497;&#2480;&#2453;&#2509;&#2487;&#2495;&#2468; &mdash; &#2453;&#2495;&#2459;&#2497;&#2439; &#2488;&#2494;&#2480;&#2509;&#2477;&#2494;&#2480;&#2503; &#2474;&#2494;&#2464;&#2494;&#2472;&#2507; &#2489;&#2527; &#2472;&#2494;&#2404;</p>
+      <p>PDF only, up to 10 MB.</p>
+<svg xmlns="http://w3.org" width="50" height="50" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+  <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+  <polyline points="17 8 12 3 7 8"></polyline>
+  <line x1="12" y1="3" x2="12" y2="15"></line>
+</svg>
+
       <p><strong>Your data stays in this browser. Nothing is sent to a server.</strong></p>
     </div>
     <input id="file" type="file" accept="application/pdf,.pdf" hidden>
@@ -117,12 +119,14 @@
       </div>
 
       <div class="card panel">
-        <h2>What to change <span class="bn">&#2474;&#2509;&#2480;&#2507;&#2475;&#2494;&#2439;&#2482; &#2468;&#2469;&#2509;&#2479;</span></h2>
+        <h2>What to change </h2>
         <p class="hint">Highlighted on the page. Leave a box empty to keep what the form says.</p>
         <form id="fields" autocomplete="off"></form>
         <div class="actions">
           <button id="update" class="primary">Update preview</button>
           <button id="save" disabled>Download edited PDF</button>
+          <button id="nav-another">Try Another PDF</button>
+
         </div>
         <p class="legal" id="legal">
           Press Update preview to write your values into the PDF&#8217;s own text layer.
@@ -186,6 +190,7 @@ for (const ev of ['dragleave', 'drop']) {
 $('drop').addEventListener('drop', (e) => { if (e.dataTransfer.files[0]) load(e.dataTransfer.files[0]); });
 
 $('nav-home').onclick = () => reset();
+$('nav-another').onclick = () => reset();
 
 async function load(file) {
   if (file.type !== 'application/pdf' && !/\.pdf$/i.test(file.name)) { toast('That is not a PDF file.', 'err'); return; }
