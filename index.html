@@ -151,7 +151,7 @@
 <script src="https://cdn.jsdelivr.net/npm/pdf-lib@1.17.1/dist/pdf-lib.min.js"></script>
 <script type="module">
 import * as pdfjs from 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/4.0.379/pdf.min.mjs';
-import { EDITABLE, detectFields, coverBox, fitFontSize, drawWidth, clean, swapInStream } from './fields.js';
+import { EDITABLE, detectFields, coverBox, fitFontSize, drawWidth, clean, swapInStream, variants } from './fields.js';
 
 pdfjs.GlobalWorkerOptions.workerSrc =
   'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/4.0.379/pdf.worker.min.mjs';
@@ -335,15 +335,6 @@ function contentRefs(pdf, pageIndex) {
   return list.filter((r) => r instanceof PDFRef);
 }
 
-// A form commonly prints a number twice, once with the country code in front.
-// swapInStream will not touch a value glued to more digits - it cannot tell a
-// country code from a longer reference number - so name the prefixes here, the
-// same ones the phone pattern in fields.js already accepts. Longest first, so
-// `0088...` is never left half-rewritten.
-const PHONE_PREFIXES = ['0088', '+88', '88', ''];
-const variants = (key, oldValue, newValue) =>
-  (key === 'phoneNumber' ? PHONE_PREFIXES : ['']).map((p) => [p + oldValue, p + newValue]);
-
 // Rewrite the value everywhere it lives, across every page - a copy left on
 // another page would keep the old value in the file. Returns true when at least
 // one content stream was actually rewritten.
@@ -491,7 +482,7 @@ function marks(vp, pageIdx) {
 // whether the original is actually gone. Claiming removal without looking is
 // the one thing this tool must never do.
 async function report(doc, e, n) {
-  const text = (await collectRuns(doc)).map((r) => clean(r.str)).join(' ');
+  const text = (await collectRuns(doc)).map((r) => clean(r.str)).join('\u0000');
   if (n !== seq) return;
   let hidden = 0;
   for (const f of EDITABLE) {

@@ -174,6 +174,22 @@ const inSomeRange = (ranges, i) => ranges.some(([a, b]) => i >= a && i < b);
 // not the value: `01712345678` inside a reference number is not a phone number.
 const WORDY = /[A-Za-z0-9]/;
 
+// A form commonly prints the same number more than once - bare in one row and
+// with the country code in another ("Phone No: 01869700836" / "Mobile/Cell No:
+// 88001869700836"). swapInStream will not touch a value glued to more digits,
+// because it cannot tell a country code from a longer reference number, so the
+// accepted country-code forms are named here instead of loosening that guard.
+//
+// Sorted longest-first so `880...` is rewritten before `88...` gets a chance to
+// match part of it and leave the number half-rewritten.
+export const PHONE_PREFIXES =
+  ['', '88', '880', '+88', '+880', '0088', '00880'].sort((a, b) => b.length - a.length);
+
+// The (from, to) pairs to try for one field, so a prefixed copy of a phone
+// number is rewritten with its prefix intact.
+export const variants = (key, oldValue, newValue) =>
+  (key === 'phoneNumber' ? PHONE_PREFIXES : ['']).map((p) => [p + oldValue, p + newValue]);
+
 // Replace EVERY occurrence of oldValue in a page content stream (a latin1
 // string), returning the rewritten stream, or null when there is nothing safe
 // to replace. A match counts only if both ends sit inside a literal string and
