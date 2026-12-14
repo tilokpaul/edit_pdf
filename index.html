@@ -70,6 +70,8 @@
   .note.warn{color:var(--warn)}
   .note.gone{color:var(--danger)}
   .actions{display:grid;gap:8px;margin-top:16px}
+  .field.compress{margin:6px 0 0}
+  .field.compress input{width:110px}
   .actions button{padding:11px;font-weight:600}
   .legal{color:var(--muted);font-size:12px;margin:14px 0 4px;padding-top:12px;
     border-top:1px solid var(--line)}
@@ -131,6 +133,12 @@
         <div class="actions">
           <button id="update" class="primary">Update preview</button>
           <button id="save" disabled>Download edited PDF</button>
+          <div class="field compress">
+            <label for="f-target">Compress to (KB)</label>
+            <input id="f-target" type="number" value="60" min="10" step="10" inputmode="numeric">
+            <small class="note">Pages become images &mdash; text is no longer selectable.</small>
+          </div>
+          <button id="compress">Compress &amp; download</button>
           <button id="nav-another">Try Another PDF</button>
 
         </div>
@@ -151,7 +159,8 @@
 <script src="https://cdn.jsdelivr.net/npm/pdf-lib@1.17.1/dist/pdf-lib.min.js"></script>
 <script type="module">
 import * as pdfjs from 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/4.0.379/pdf.min.mjs';
-import { EDITABLE, detectFields, coverBox, fitFontSize, drawWidth, clean, swapInStream, variants } from './fields.js';
+import { EDITABLE, detectFields, coverBox, fitFontSize, drawWidth, clean, swapInStream, variants,
+         shrinkToTarget } from './fields.js';
 
 pdfjs.GlobalWorkerOptions.workerSrc =
   'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/4.0.379/pdf.worker.min.mjs';
@@ -520,7 +529,76 @@ $('update').onclick = async () => {
   try { await refresh(); } finally { btn.disabled = false; }
 };
 
+/* ---------- compress ---------- */
+
+// Re-render every page as a JPEG and rebuild the PDF around those images. This
+// is what actually gets a 300 KB form down to 50 KB: the text, fonts and vector
+// content all go, so the result is a picture of the form, not the form.
+async function rasterize(doc, scale, quality) {
+  const out = await PDFLib.PDFDocument.create();
+  for (let p = 1; p <= doc.numPages; p++) {
+    const page = await doc.getPage(p);
+    const vp = page.getViewport({ scale });
+    const canvas = Object.assign(document.createElement('canvas'), {
+      width: Math.ceil(vp.width), height: Math.ceil(vp.height),
+    });
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#fff';                       // JPEG has no alpha; unpainted = black
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    await page.render({ canvasContext: ctx, viewport: vp }).promise;
+    const blob = await new Promise((r) => canvas.toBlob(r, 'image/jpeg', quality));
+    const img = await out.embedJpg(await blob.arrayBuffer());
+    // Page keeps its original point size and rotation, so it prints the same.
+    const pt = page.getViewport({ scale: 1 });
+    out.addPage([pt.width, pt.height])
+       .drawImage(img, { x: 0, y: 0, width: pt.width, height: pt.height });
+  }
+  return out.save();
+}
+
+$('compress').onclick = async () => {
+  const btn = $('compress'), label = btn.textContent;
+  if (!sourceBytes || !edits()) return;
+  const target = Math.max(10, Number($('f-target').value) || 60) * 1024;
+  btn.disabled = true;
+  btn.textContent = 'Compressing…';
+  let doc = null;
+  try {
+    await refresh();                            // compress what the boxes say, edits and all
+    const src = outBytes || sourceBytes;
+    if (src.length <= target) {
+      download(src, '-compressed');
+      toast('Already ' + Math.round(src.length / 1024) + ' KB — saved as is.', 'ok');
+      return;
+    }
+    doc = await pdfjs.getDocument({ data: src.slice() }).promise;
+    const bytes = await shrinkToTarget((scale, quality) => rasterize(doc, scale, quality), target);
+    download(bytes, '-compressed');
+    const kb = Math.round(bytes.length / 1024);
+    toast(Math.round(src.length / 1024) + ' KB → ' + kb + ' KB.' +
+          (bytes.length <= target ? '' : ' That is as small as this PDF goes.'),
+          bytes.length <= target ? 'ok' : '');
+  } catch (err) {
+    console.error(err);
+    toast('Could not compress this PDF.', 'err');
+  } finally {
+    doc?.destroy();
+    btn.textContent = label;
+    btn.disabled = false;
+  }
+};
+
 /* ---------- export ---------- */
+
+function download(bytes, suffix) {
+  const url = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' }));
+  const a = Object.assign(document.createElement('a'), {
+    href: url,
+    download: ($('filename').textContent || 'form.pdf').replace(/\.pdf$/i, '') + suffix + '.pdf',
+  });
+  a.click();
+  URL.revokeObjectURL(url);
+}
 
 $('save').onclick = async () => {
   const btn = $('save');
@@ -529,13 +607,7 @@ $('save').onclick = async () => {
   try {
     await refresh();            // never hand over bytes older than the boxes
     if (!outBytes) return;
-    const url = URL.createObjectURL(new Blob([outBytes], { type: 'application/pdf' }));
-    const a = Object.assign(document.createElement('a'), {
-      href: url,
-      download: ($('filename').textContent || 'form.pdf').replace(/\.pdf$/i, '') + '-updated.pdf',
-    });
-    a.click();
-    URL.revokeObjectURL(url);
+    download(outBytes, '-updated');
     toast('Saved. Check your downloads.', 'ok');
   } catch (err) {
     console.error(err);

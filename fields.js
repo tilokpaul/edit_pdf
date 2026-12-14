@@ -217,3 +217,21 @@ export function swapInStream(stream, oldValue, newValue) {
   }
   return out + stream.slice(at);
 }
+
+/* ---------- compression ---------- */
+
+// Render settings tried in order when shrinking a PDF to a target size, as
+// [pageScale, jpegQuality]. MUST stay descending: shrinkToTarget keeps the last
+// result it produced as the smallest one when nothing reaches the target.
+export const STEPS = [[1.6, 0.72], [1.3, 0.6], [1.0, 0.5], [0.8, 0.42], [0.65, 0.35], [0.5, 0.28]];
+
+// First rendering that fits `target` bytes, else the smallest one there is.
+// `render(scale, quality)` returns the bytes for those settings.
+export async function shrinkToTarget(render, target, steps = STEPS) {
+  let out = null;
+  for (const [scale, quality] of steps) {
+    out = await render(scale, quality);
+    if (out.length <= target) break;
+  }
+  return out;
+}
